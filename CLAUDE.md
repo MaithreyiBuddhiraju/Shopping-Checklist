@@ -17,4 +17,5 @@ Personal shopping checklist: Flutter Android app in `shopping_checklist/`, forke
 - App ID `com.maithreyi.shopping_checklist`; DB `shopping_checklist.db`. Never reuse the packing app's ID/DB.
 - Hierarchy: Store → Category → Item. Item `checked` = got it.
 - Menu: Save list (snapshot), Restore saved list, Reset (removes all items, keeps stores/categories).
-- Roadmap (not built): Maybe/Next-trip marks, checked items sink + one-tap clear, import by `#####` headers, buy-again chips, home-screen widget, sharing with husband.
+- Import list (menu): paste text; `#####`/`****` lines = stores, others = items (ColorNote `[ ]` boxes OK); merges, skips duplicates, items go in per-store "Items" category. Parser: `lib/import/list_parser.dart`.
+- Roadmap (not built): Maybe/Next-trip marks, checked items sink + one-tap clear, buy-again chips, home-screen widget, sharing with husband.

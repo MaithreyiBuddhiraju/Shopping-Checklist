@@ -6,10 +6,11 @@ import '../theme.dart';
 import '../widgets/category_card.dart';
 import '../widgets/sheets.dart';
 import '../models/store.dart';
+import 'import_screen.dart';
 import 'reorder_categories_screen.dart';
 import 'reorder_stores_screen.dart';
 
-enum _MenuAction { saveList, restoreList, uncheckAll, clearAll, reorderCategories, reorderStores }
+enum _MenuAction { importList, saveList, restoreList, uncheckAll, clearAll, reorderCategories, reorderStores }
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -74,6 +75,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           PopupMenuButton<_MenuAction>(
             onSelected: (action) => _onMenu(context, action, current),
             itemBuilder: (_) => [
+              const PopupMenuItem(
+                value: _MenuAction.importList,
+                child: ListTile(
+                    leading: Icon(Icons.playlist_add),
+                    title: Text('Import list')),
+              ),
               const PopupMenuItem(
                 value: _MenuAction.saveList,
                 child: ListTile(
@@ -184,6 +191,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     final messenger = ScaffoldMessenger.of(context);
 
     switch (action) {
+      case _MenuAction.importList:
+        if (context.mounted) {
+          Navigator.push(context,
+              MaterialPageRoute(builder: (_) => const ImportScreen()));
+        }
       case _MenuAction.saveList:
         final ok = await _confirm(
           context,

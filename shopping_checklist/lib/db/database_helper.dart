@@ -1,6 +1,7 @@
 import 'package:path/path.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../import/list_parser.dart';
 import '../models/category.dart';
 import '../models/item.dart';
 import '../models/store.dart';
@@ -289,4 +290,94 @@ class DatabaseHelper {
       }
     }
   }
+
+  // ── Import ────────────────────────────────────────────────────────
+
+  /// Merges [list] into the active checklist in one transaction. Stores are
+  /// matched by [normalizeKey] (created if missing); items go into each
+  /// store's [importCategoryName] category (created if missing). Items whose
+  /// name already exists anywhere in that store are skipped. Nothing existing
+  /// is modified or deleted.
+  Future<ImportResult> importList(ParsedList list) async {
+    final db = await database;
+    var storesCreated = 0, added = 0, skipped = 0;
+
+    await db.transaction((txn) async {
+      final storeRows = await txn.query('stores');
+      final storeIds = {
+        for (final r in storeRows)
+          normalizeKey(r['name'] as String): r['id'] as int
+      };
+
+      for (final ps in list.stores) {
+        final key = normalizeKey(ps.name);
+        var storeId = storeIds[key];
+        if (storeId == null) {
+          storeId = await txn.insert('stores',
+              {'name': ps.name, 'sort_order': storeIds.length});
+          storeIds[key] = storeId;
+          storesCreated++;
+        }
+
+        // Existing item names in this store (all categories).
+        final existing = <String>{
+          for (final r in await txn.rawQuery(
+              'SELECT i.name FROM items i JOIN categories c '
+              'ON c.id = i.category_id WHERE c.store_id = ?', [storeId]))
+            normalizeKey(r['name'] as String)
+        };
+        final fresh = <ParsedItem>[];
+        for (final it in ps.items) {
+          if (existing.add(normalizeKey(it.name))) {
+            fresh.add(it);
+          } else {
+            skipped++;
+          }
+        }
+        if (fresh.isEmpty) continue;
+
+        final cats = await txn.query('categories',
+            where: 'store_id = ?', whereArgs: [storeId]);
+        final match = cats.where(
+            (c) => normalizeKey(c['name'] as String) ==
+                normalizeKey(importCategoryName));
+        final catId = match.isNotEmpty
+            ? match.first['id'] as int
+            : await txn.insert('categories', {
+                'store_id': storeId,
+                'name': importCategoryName,
+                'emoji': importCategoryEmoji,
+                'sort_order': cats.length,
+              });
+        var order = Sqflite.firstIntValue(await txn.rawQuery(
+                'SELECT COUNT(*) FROM items WHERE category_id = ?', [catId])) ??
+            0;
+        for (final it in fresh) {
+          await txn.insert('items', {
+            'category_id': catId,
+            'name': it.name,
+            'quantity': 1,
+            'checked': it.checked ? 1 : 0,
+            'sort_order': order++,
+          });
+          added++;
+        }
+      }
+    });
+
+    return ImportResult(
+        storesCreated: storesCreated, itemsAdded: added, itemsSkipped: skipped);
+  }
+}
+
+const importCategoryName = 'Items';
+const importCategoryEmoji = '🛒';
+
+class ImportResult {
+  final int storesCreated, itemsAdded, itemsSkipped;
+  const ImportResult({
+    required this.storesCreated,
+    required this.itemsAdded,
+    required this.itemsSkipped,
+  });
 }

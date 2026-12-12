@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' hide Category;
 
 import '../db/database_helper.dart';
+import '../import/list_parser.dart';
 import '../models/category.dart';
 import '../models/item.dart';
 import '../models/store.dart';
@@ -213,6 +214,13 @@ class AppState extends ChangeNotifier {
       }
     }
     notifyListeners();
+  }
+
+  /// Merges a parsed list into the checklist (DB first), then reloads.
+  Future<ImportResult> importList(ParsedList list) async {
+    final result = await _db.importList(list);
+    await load();
+    return result;
   }
 
   Future<void> saveTemplate() => _db.saveTemplate();
