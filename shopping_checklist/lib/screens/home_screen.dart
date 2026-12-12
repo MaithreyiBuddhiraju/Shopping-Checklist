@@ -5,12 +5,44 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/category_card.dart';
 import '../widgets/sheets.dart';
+import '../models/store.dart';
 import 'reorder_categories_screen.dart';
+import 'reorder_stores_screen.dart';
 
-enum _MenuAction { saveList, restoreList, uncheckAll, clearAll, reorderCategories }
+enum _MenuAction { saveList, restoreList, uncheckAll, clearAll, reorderCategories, reorderStores }
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
+  TabController? _tabs;
+  int _storeCount = 0;
+
+  @override
+  void dispose() {
+    _tabs?.dispose();
+    super.dispose();
+  }
+
+  /// Keeps the TabController in step with the number of stores. A store
+  /// added lands you on its new tab; a deletion clamps the selection.
+  void _syncTabs(int count) {
+    if (count == _storeCount && _tabs != null) return;
+    final previous = _tabs?.index ?? 0;
+    final index = count > _storeCount && _tabs != null
+        ? count - 1
+        : previous.clamp(0, count == 0 ? 0 : count - 1);
+    _tabs?.dispose();
+    _storeCount = count;
+    _tabs = TabController(length: count, vsync: this, initialIndex: index)
+      ..addListener(() {
+        if (!_tabs!.indexIsChanging) setState(() {});
+      });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -20,81 +52,134 @@ class HomeScreen extends StatelessWidget {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
+    _syncTabs(app.stores.length);
+    final tabs = _tabs!;
+    final hasStores = app.stores.isNotEmpty;
+    final Store? current = hasStores ? app.stores[tabs.index] : null;
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Shopping Checklist',
             style: TextStyle(fontWeight: FontWeight.w800)),
         actions: [
-          IconButton(
-            icon: Icon(
-                app.allCollapsed ? Icons.unfold_more : Icons.unfold_less),
-            tooltip: app.allCollapsed ? 'Expand all' : 'Collapse all',
-            onPressed: app.categories.isEmpty
-                ? null
-                : () => app.toggleCollapseAll(),
-          ),
+          if (current != null)
+            IconButton(
+              icon: Icon(
+                  current.allCollapsed ? Icons.unfold_more : Icons.unfold_less),
+              tooltip: current.allCollapsed ? 'Expand all' : 'Collapse all',
+              onPressed: current.categories.isEmpty
+                  ? null
+                  : () => app.toggleCollapseAll(current),
+            ),
           PopupMenuButton<_MenuAction>(
-            onSelected: (action) => _onMenu(context, action),
-            itemBuilder: (_) => const [
-              PopupMenuItem(
+            onSelected: (action) => _onMenu(context, action, current),
+            itemBuilder: (_) => [
+              const PopupMenuItem(
                 value: _MenuAction.saveList,
                 child: ListTile(
                     leading: Icon(Icons.bookmark_add_outlined),
                     title: Text('Save list')),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: _MenuAction.restoreList,
                 child: ListTile(
                     leading: Icon(Icons.restore),
                     title: Text('Restore saved list')),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: _MenuAction.clearAll,
                 child: ListTile(
                     leading: Icon(Icons.delete_sweep_outlined),
                     title: Text('Reset (remove all items)')),
               ),
-              PopupMenuItem(
+              const PopupMenuItem(
                 value: _MenuAction.uncheckAll,
                 child: ListTile(
                     leading: Icon(Icons.check_box_outline_blank),
                     title: Text('Uncheck all')),
               ),
-              PopupMenuItem(
-                value: _MenuAction.reorderCategories,
+              if (current != null)
+                const PopupMenuItem(
+                  value: _MenuAction.reorderCategories,
+                  child: ListTile(
+                      leading: Icon(Icons.swap_vert),
+                      title: Text('Reorder categories')),
+                ),
+              const PopupMenuItem(
+                value: _MenuAction.reorderStores,
                 child: ListTile(
-                    leading: Icon(Icons.swap_vert),
-                    title: Text('Reorder categories')),
+                    leading: Icon(Icons.storefront_outlined),
+                    title: Text('Reorder stores')),
               ),
             ],
           ),
         ],
         bottom: PreferredSize(
-          preferredSize: const Size.fromHeight(44),
-          child: _ProgressHeader(app: app),
+          preferredSize: Size.fromHeight(hasStores ? 96 : 48),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: hasStores
+                        ? TabBar(
+                            controller: tabs,
+                            isScrollable: true,
+                            tabAlignment: TabAlignment.start,
+                            labelColor: Colors.white,
+                            unselectedLabelColor: Colors.white60,
+                            indicatorColor: AppColors.orange,
+                            dividerColor: Colors.transparent,
+                            tabs: [
+                              for (final st in app.stores)
+                                Tab(
+                                  child: GestureDetector(
+                                    behavior: HitTestBehavior.opaque,
+                                    onLongPress: () =>
+                                        showStoreActions(context, st),
+                                    child: Text(st.name),
+                                  ),
+                                ),
+                            ],
+                          )
+                        : const SizedBox(height: 48),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.add_business_outlined),
+                    tooltip: 'Add store',
+                    onPressed: () => showStoreDialog(context),
+                  ),
+                ],
+              ),
+              if (current != null) _ProgressHeader(store: current),
+            ],
+          ),
         ),
       ),
-      body: app.categories.isEmpty
+      body: !hasStores
           ? const Center(
-              child: Text('No categories yet — tap + to add one',
+              child: Text('No stores yet — tap the store icon above to add one',
                   style: TextStyle(color: AppColors.mutedText)))
-          : ListView.builder(
-              padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
-              itemCount: app.categories.length,
-              itemBuilder: (_, i) => CategoryCard(
-                key: ValueKey('category-${app.categories[i].id}'),
-                category: app.categories[i],
-              ),
+          : TabBarView(
+              controller: tabs,
+              children: [
+                for (final st in app.stores)
+                  _StorePage(key: ValueKey('store-page-${st.id}'), store: st),
+              ],
             ),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => showCategorySheet(context),
-        tooltip: 'Add category',
-        child: const Icon(Icons.add),
-      ),
+      floatingActionButton: current == null
+          ? null
+          : FloatingActionButton(
+              onPressed: () => showCategorySheet(context, store: current),
+              tooltip: 'Add category',
+              child: const Icon(Icons.add),
+            ),
     );
   }
 
-  Future<void> _onMenu(BuildContext context, _MenuAction action) async {
+  Future<void> _onMenu(
+      BuildContext context, _MenuAction action, Store? current) async {
     final app = context.read<AppState>();
     final messenger = ScaffoldMessenger.of(context);
 
@@ -129,7 +214,8 @@ class HomeScreen extends StatelessWidget {
         final ok = await _confirm(
           context,
           title: 'Reset list?',
-          body: 'Removes ALL items and starts fresh. Categories are kept. '
+          body: 'Removes ALL items in every store and starts fresh. Stores and '
+              'categories are kept. '
               'This can\'t be undone (restore a saved list to get items back).',
           confirmLabel: 'Remove all',
           destructive: true,
@@ -138,11 +224,18 @@ class HomeScreen extends StatelessWidget {
       case _MenuAction.uncheckAll:
         await app.uncheckAll();
       case _MenuAction.reorderCategories:
-        if (context.mounted) {
+        if (context.mounted && current != null) {
           Navigator.push(
             context,
             MaterialPageRoute(
-                builder: (_) => const ReorderCategoriesScreen()),
+                builder: (_) => ReorderCategoriesScreen(store: current)),
+          );
+        }
+      case _MenuAction.reorderStores:
+        if (context.mounted) {
+          Navigator.push(
+            context,
+            MaterialPageRoute(builder: (_) => const ReorderStoresScreen()),
           );
         }
     }
@@ -178,16 +271,16 @@ class HomeScreen extends StatelessWidget {
   }
 }
 
-/// "X of Y got" + live progress bar, pinned under the app bar title.
+/// "X of Y checked off" + live progress bar for the active store.
 class _ProgressHeader extends StatelessWidget {
-  final AppState app;
-  const _ProgressHeader({required this.app});
+  final Store store;
+  const _ProgressHeader({required this.store});
 
   @override
   Widget build(BuildContext context) {
-    final allDone = app.totalItems > 0 && app.checkedItems == app.totalItems;
+    final allDone = store.totalItems > 0 && store.checkedItems == store.totalItems;
     final pct =
-        app.totalItems == 0 ? 0 : (app.progress * 100).round();
+        store.totalItems == 0 ? 0 : (store.progress * 100).round();
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 0, 18, 12),
@@ -200,7 +293,7 @@ class _ProgressHeader extends StatelessWidget {
               Text(
                 allDone
                     ? 'All done! 🎉'
-                    : '${app.checkedItems} of ${app.totalItems} items checked off',
+                    : '${store.checkedItems} of ${store.totalItems} items checked off',
                 style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
               Text(
@@ -216,12 +309,35 @@ class _ProgressHeader extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(3),
             child: LinearProgressIndicator(
-              value: app.progress,
+              value: store.progress,
               minHeight: 6,
               backgroundColor: Colors.white24,
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+/// One store's page: its categories as collapsible cards.
+class _StorePage extends StatelessWidget {
+  final Store store;
+  const _StorePage({super.key, required this.store});
+
+  @override
+  Widget build(BuildContext context) {
+    if (store.categories.isEmpty) {
+      return const Center(
+          child: Text('No categories yet — tap + to add one',
+              style: TextStyle(color: AppColors.mutedText)));
+    }
+    return ListView.builder(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 88),
+      itemCount: store.categories.length,
+      itemBuilder: (_, i) => CategoryCard(
+        key: ValueKey('category-${store.categories[i].id}'),
+        category: store.categories[i],
       ),
     );
   }

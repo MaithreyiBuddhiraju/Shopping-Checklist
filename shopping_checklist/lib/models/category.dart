@@ -2,6 +2,7 @@ import 'item.dart';
 
 class Category {
   final int id;
+  int storeId;
   String name;
   String emoji;
   int sortOrder;
@@ -10,6 +11,7 @@ class Category {
 
   Category({
     required this.id,
+    required this.storeId,
     required this.name,
     this.emoji = '📦',
     required this.sortOrder,
@@ -22,6 +24,7 @@ class Category {
 
   factory Category.fromMap(Map<String, Object?> m) => Category(
         id: m['id'] as int,
+        storeId: m['store_id'] as int,
         name: m['name'] as String,
         emoji: m['emoji'] as String,
         sortOrder: m['sort_order'] as int,

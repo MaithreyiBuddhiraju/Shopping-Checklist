@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/category.dart';
 import '../models/item.dart';
+import '../models/store.dart';
 import '../state/app_state.dart';
 
 /// Add a new item ([item] == null) or edit an existing one, via a
@@ -85,8 +86,9 @@ Future<void> showItemSheet(BuildContext context, Category category,
   );
 }
 
-/// Add a new category ([category] == null) or rename/re-emoji an existing one.
-Future<void> showCategorySheet(BuildContext context, {Category? category}) {
+/// Add a new category to [store] ([category] == null) or edit an existing one.
+Future<void> showCategorySheet(BuildContext context,
+    {Store? store, Category? category}) {
   final app = context.read<AppState>();
   final nameCtl = TextEditingController(text: category?.name ?? '');
   final emojiCtl = TextEditingController(text: category?.emoji ?? '');
@@ -100,7 +102,7 @@ Future<void> showCategorySheet(BuildContext context, {Category? category}) {
         if (name.isEmpty) return;
         final emoji = emojiCtl.text.trim().isEmpty ? '📦' : emojiCtl.text.trim();
         if (category == null) {
-          app.addCategory(name, emoji);
+          app.addCategory(store!, name, emoji);
         } else {
           app.editCategory(category, name, emoji);
         }
@@ -242,6 +244,103 @@ Future<void> showCategoryActions(BuildContext context, Category category) {
               if (confirmed == true) {
                 app.deleteCategory(category);
               }
+            },
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Add a store ([store] == null) or rename an existing one.
+Future<void> showStoreDialog(BuildContext context, {Store? store}) {
+  final app = context.read<AppState>();
+  final ctl = TextEditingController(text: store?.name ?? '');
+
+  return showDialog(
+    context: context,
+    builder: (ctx) {
+      void submit() {
+        final name = ctl.text.trim();
+        if (name.isEmpty) return;
+        if (store == null) {
+          app.addStore(name);
+        } else {
+          app.renameStore(store, name);
+        }
+        Navigator.pop(ctx);
+      }
+
+      return AlertDialog(
+        title: Text(store == null ? 'Add store' : 'Rename store'),
+        content: TextField(
+          controller: ctl,
+          autofocus: true,
+          textCapitalization: TextCapitalization.words,
+          decoration: const InputDecoration(
+            hintText: "e.g. Costco",
+            border: OutlineInputBorder(),
+          ),
+          onSubmitted: (_) => submit(),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(
+              onPressed: submit, child: Text(store == null ? 'Add' : 'Save')),
+        ],
+      );
+    },
+  );
+}
+
+/// Long-press actions for a store tab: rename or delete.
+Future<void> showStoreActions(BuildContext context, Store store) {
+  final app = context.read<AppState>();
+
+  return showModalBottomSheet(
+    context: context,
+    builder: (ctx) => SafeArea(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Rename store'),
+            onTap: () {
+              Navigator.pop(ctx);
+              showStoreDialog(context, store: store);
+            },
+          ),
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: Colors.red),
+            title: const Text('Delete store',
+                style: TextStyle(color: Colors.red)),
+            onTap: () async {
+              Navigator.pop(ctx);
+              final n = store.totalItems;
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (dctx) => AlertDialog(
+                  title: Text('Delete "${store.name}"?'),
+                  content: Text('This deletes the store, its '
+                      '${store.categories.length} categor'
+                      '${store.categories.length == 1 ? 'y' : 'ies'} and '
+                      '$n item${n == 1 ? '' : 's'}.'),
+                  actions: [
+                    TextButton(
+                        onPressed: () => Navigator.pop(dctx, false),
+                        child: const Text('Cancel')),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                          backgroundColor: Colors.red),
+                      onPressed: () => Navigator.pop(dctx, true),
+                      child: const Text('Delete'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed == true) app.deleteStore(store);
             },
           ),
         ],

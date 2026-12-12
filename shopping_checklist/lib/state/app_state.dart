@@ -3,21 +3,21 @@ import 'package:flutter/foundation.dart' hide Category;
 import '../db/database_helper.dart';
 import '../models/category.dart';
 import '../models/item.dart';
+import '../models/store.dart';
 
 /// Single source of truth for the checklist. Every mutation persists to
 /// SQLite first, then updates the in-memory list and notifies listeners.
 class AppState extends ChangeNotifier {
   final DatabaseHelper _db = DatabaseHelper.instance;
 
-  List<Category> categories = [];
+  List<Store> stores = [];
   bool loaded = false;
 
-  int get totalItems => categories.fold(0, (s, c) => s + c.items.length);
-  int get checkedItems => categories.fold(0, (s, c) => s + c.checkedCount);
-  double get progress => totalItems == 0 ? 0 : checkedItems / totalItems;
+  /// Flat view across all stores (used for item/category lookups).
+  Iterable<Category> get categories => stores.expand((s) => s.categories);
 
   Future<void> load() async {
-    categories = await _db.loadAll();
+    stores = await _db.loadAll();
     loaded = true;
     notifyListeners();
   }
@@ -107,12 +107,47 @@ class AppState extends ChangeNotifier {
     return null;
   }
 
+  // ── Stores ────────────────────────────────────────────────────────
+
+  Future<void> addStore(String name) async {
+    final id = await _db.insertStore(name, stores.length);
+    stores.add(Store(id: id, name: name, sortOrder: stores.length));
+    notifyListeners();
+  }
+
+  Future<void> renameStore(Store store, String name) async {
+    await _db.updateStoreName(store.id, name);
+    store.name = name;
+    notifyListeners();
+  }
+
+  Future<void> deleteStore(Store store) async {
+    await _db.deleteStore(store.id); // categories + items cascade
+    stores.remove(store);
+    for (var i = 0; i < stores.length; i++) {
+      stores[i].sortOrder = i;
+    }
+    await _db.updateStoreOrder(stores);
+    notifyListeners();
+  }
+
+  Future<void> reorderStores(int oldIndex, int newIndex) async {
+    final store = stores.removeAt(oldIndex);
+    stores.insert(newIndex, store);
+    for (var i = 0; i < stores.length; i++) {
+      stores[i].sortOrder = i;
+    }
+    await _db.updateStoreOrder(stores);
+    notifyListeners();
+  }
+
   // ── Categories ────────────────────────────────────────────────────
 
-  Future<void> addCategory(String name, String emoji) async {
-    final id = await _db.insertCategory(name, emoji, categories.length);
-    categories.add(Category(
-        id: id, name: name, emoji: emoji, sortOrder: categories.length));
+  Future<void> addCategory(Store store, String name, String emoji) async {
+    final order = store.categories.length;
+    final id = await _db.insertCategory(store.id, name, emoji, order);
+    store.categories.add(Category(
+        id: id, storeId: store.id, name: name, emoji: emoji, sortOrder: order));
     notifyListeners();
   }
 
@@ -124,13 +159,15 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> deleteCategory(Category cat) async {
+    final store = _storeOf(cat);
     await _db.deleteCategory(cat.id); // items cascade
-    categories.remove(cat);
+    if (store == null) return;
+    store.categories.remove(cat);
     // Renumber so sort_order stays gap-free — same reasoning as deleteItem.
-    for (var i = 0; i < categories.length; i++) {
-      categories[i].sortOrder = i;
+    for (var i = 0; i < store.categories.length; i++) {
+      store.categories[i].sortOrder = i;
     }
-    await _db.updateCategoryOrder(categories);
+    await _db.updateCategoryOrder(store.categories);
     notifyListeners();
   }
 
@@ -140,26 +177,30 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  bool get allCollapsed =>
-      categories.isNotEmpty && categories.every((c) => c.collapsed);
-
-  Future<void> toggleCollapseAll() async {
-    final collapse = !allCollapsed;
-    await _db.setAllCollapsed(collapse);
-    for (final c in categories) {
+  Future<void> toggleCollapseAll(Store store) async {
+    final collapse = !store.allCollapsed;
+    await _db.setAllCollapsed(store.id, collapse);
+    for (final c in store.categories) {
       c.collapsed = collapse;
     }
     notifyListeners();
   }
 
-  Future<void> reorderCategories(int oldIndex, int newIndex) async {
-    final cat = categories.removeAt(oldIndex);
-    categories.insert(newIndex, cat);
-    for (var i = 0; i < categories.length; i++) {
-      categories[i].sortOrder = i;
+  Future<void> reorderCategories(Store store, int oldIndex, int newIndex) async {
+    final cat = store.categories.removeAt(oldIndex);
+    store.categories.insert(newIndex, cat);
+    for (var i = 0; i < store.categories.length; i++) {
+      store.categories[i].sortOrder = i;
     }
-    await _db.updateCategoryOrder(categories);
+    await _db.updateCategoryOrder(store.categories);
     notifyListeners();
+  }
+
+  Store? _storeOf(Category cat) {
+    for (final s in stores) {
+      if (s.id == cat.storeId) return s;
+    }
+    return null;
   }
 
   // ── Bulk / template ───────────────────────────────────────────────
