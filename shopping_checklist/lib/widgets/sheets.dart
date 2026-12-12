@@ -296,8 +296,6 @@ Future<void> showStoreDialog(BuildContext context, {Store? store}) {
 
 /// Long-press actions for a store tab: rename or delete.
 Future<void> showStoreActions(BuildContext context, Store store) {
-  final app = context.read<AppState>();
-
   return showModalBottomSheet(
     context: context,
     builder: (ctx) => SafeArea(
@@ -316,35 +314,40 @@ Future<void> showStoreActions(BuildContext context, Store store) {
             leading: const Icon(Icons.delete_outline, color: Colors.red),
             title: const Text('Delete store',
                 style: TextStyle(color: Colors.red)),
-            onTap: () async {
+            onTap: () {
               Navigator.pop(ctx);
-              final n = store.totalItems;
-              final confirmed = await showDialog<bool>(
-                context: context,
-                builder: (dctx) => AlertDialog(
-                  title: Text('Delete "${store.name}"?'),
-                  content: Text('This deletes the store, its '
-                      '${store.categories.length} categor'
-                      '${store.categories.length == 1 ? 'y' : 'ies'} and '
-                      '$n item${n == 1 ? '' : 's'}.'),
-                  actions: [
-                    TextButton(
-                        onPressed: () => Navigator.pop(dctx, false),
-                        child: const Text('Cancel')),
-                    FilledButton(
-                      style: FilledButton.styleFrom(
-                          backgroundColor: Colors.red),
-                      onPressed: () => Navigator.pop(dctx, true),
-                      child: const Text('Delete'),
-                    ),
-                  ],
-                ),
-              );
-              if (confirmed == true) app.deleteStore(store);
+              confirmDeleteStore(context, store);
             },
           ),
         ],
       ),
     ),
   );
+}
+
+/// Confirms, then deletes [store] with its categories and items.
+Future<void> confirmDeleteStore(BuildContext context, Store store) async {
+  final app = context.read<AppState>();
+  final n = store.totalItems;
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dctx) => AlertDialog(
+      title: Text('Delete "${store.name}"?'),
+      content: Text('This deletes the store, its '
+          '${store.categories.length} categor'
+          '${store.categories.length == 1 ? 'y' : 'ies'} and '
+          '$n item${n == 1 ? '' : 's'}.'),
+      actions: [
+        TextButton(
+            onPressed: () => Navigator.pop(dctx, false),
+            child: const Text('Cancel')),
+        FilledButton(
+          style: FilledButton.styleFrom(backgroundColor: Colors.red),
+          onPressed: () => Navigator.pop(dctx, true),
+          child: const Text('Delete'),
+        ),
+      ],
+    ),
+  );
+  if (confirmed == true) app.deleteStore(store);
 }

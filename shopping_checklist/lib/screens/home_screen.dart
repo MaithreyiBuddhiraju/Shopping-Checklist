@@ -109,7 +109,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                 value: _MenuAction.reorderStores,
                 child: ListTile(
                     leading: Icon(Icons.storefront_outlined),
-                    title: Text('Reorder stores')),
+                    title: Text('Manage stores')),
               ),
             ],
           ),

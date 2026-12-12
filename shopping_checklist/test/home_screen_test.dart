@@ -59,4 +59,24 @@ void main() {
     await t.pumpAndSettle();
     expect(find.textContaining('No stores yet'), findsOneWidget);
   });
+
+  testWidgets('long-pressing a store tab opens rename/delete', (t) async {
+    await _pump(t, _state());
+    await t.longPress(find.text('Walmart'));
+    await t.pumpAndSettle();
+    expect(find.text('Rename store'), findsOneWidget);
+    expect(find.text('Delete store'), findsOneWidget);
+  });
+
+  testWidgets('Manage stores screen offers delete per store', (t) async {
+    await _pump(t, _state());
+    await t.tap(find.byIcon(Icons.more_vert));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Manage stores'));
+    await t.pumpAndSettle();
+    expect(find.byTooltip('Delete'), findsNWidgets(2));
+    await t.tap(find.byTooltip('Delete').last);
+    await t.pumpAndSettle();
+    expect(find.text('Delete "Walmart"?'), findsOneWidget);
+  });
 }
