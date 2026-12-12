@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/category.dart';
 import '../models/item.dart';
 import '../models/store.dart';
+import '../screens/move_items_screen.dart';
 import '../state/app_state.dart';
 
 /// Add a new item ([item] == null) or edit an existing one, via a
@@ -13,6 +14,12 @@ Future<void> showItemSheet(BuildContext context, Category category,
   final app = context.read<AppState>();
   final nameCtl = TextEditingController(text: item?.name ?? '');
   var quantity = item?.quantity ?? 1;
+  var target = category;
+  final siblings = item == null
+      ? <Category>[]
+      : app.stores
+          .firstWhere((s) => s.id == category.storeId)
+          .categories;
 
   return showModalBottomSheet(
     context: context,
@@ -25,7 +32,10 @@ Future<void> showItemSheet(BuildContext context, Category category,
           if (item == null) {
             app.addItem(category, name, quantity);
           } else {
-            app.editItem(item, name, quantity);
+            // Chain so the edit's write finishes before the move's.
+            app.editItem(item, name, quantity).then((_) {
+              if (!identical(target, category)) app.moveItems([item], target);
+            });
           }
           Navigator.pop(ctx);
         }
@@ -73,6 +83,23 @@ Future<void> showItemSheet(BuildContext context, Category category,
                   ),
                 ],
               ),
+              if (siblings.length > 1) ...[
+                const SizedBox(height: 12),
+                DropdownButtonFormField<Category>(
+                  initialValue: target,
+                  decoration: const InputDecoration(
+                    labelText: 'Category',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: [
+                    for (final c in siblings)
+                      DropdownMenuItem(
+                          value: c, child: Text('${c.emoji} ${c.name}')),
+                  ],
+                  onChanged: (c) =>
+                      setSheetState(() => target = c ?? category),
+                ),
+              ],
               const SizedBox(height: 14),
               FilledButton(
                 onPressed: submit,
@@ -213,6 +240,19 @@ Future<void> showCategoryActions(BuildContext context, Category category) {
               showCategorySheet(context, category: category);
             },
           ),
+          if (category.items.isNotEmpty)
+            ListTile(
+              leading: const Icon(Icons.drive_file_move_outlined),
+              title: const Text('Move items…'),
+              onTap: () {
+                Navigator.pop(ctx);
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                      builder: (_) => MoveItemsScreen(category: category)),
+                );
+              },
+            ),
           ListTile(
             leading: const Icon(Icons.delete_outline, color: Colors.red),
             title: const Text('Delete category',

@@ -20,6 +20,30 @@ class Category {
   }) : items = items ?? [];
 
   int get checkedCount => items.where((i) => i.checked).length;
+  /// Items are kept as [unchecked..., checked...]: checked items sink.
+  int get uncheckedCount => items.where((i) => !i.checked).length;
+
+  /// Where an item with [checked] state belongs when added to / re-inserted
+  /// into [items] (which must not contain it): end of its section.
+  int insertIndexFor(bool checked) => checked ? items.length : uncheckedCount;
+
+  /// Clamps a desired index (in [items] after removing the item) into the
+  /// section the item belongs to.
+  int clampIndexFor(bool checked, int index) {
+    final u = uncheckedCount;
+    return checked ? index.clamp(u, items.length) : index.clamp(0, u);
+  }
+
+  /// Stable partition: unchecked first, checked last.
+  void sinkChecked() {
+    final unchecked = items.where((i) => !i.checked).toList();
+    final checked = items.where((i) => i.checked).toList();
+    items
+      ..clear()
+      ..addAll(unchecked)
+      ..addAll(checked);
+  }
+
   bool get allChecked => items.isNotEmpty && checkedCount == items.length;
 
   factory Category.fromMap(Map<String, Object?> m) => Category(

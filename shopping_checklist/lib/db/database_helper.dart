@@ -106,6 +106,9 @@ class DatabaseHelper {
       final item = Item.fromMap(row);
       catById[item.categoryId]?.items.add(item);
     }
+    for (final c in catById.values) {
+      c.sinkChecked();
+    }
     return stores;
   }
 
@@ -217,6 +220,22 @@ class DatabaseHelper {
   Future<void> clearAllItems() async {
     final db = await database;
     await db.delete('items');
+  }
+
+  /// Persists category membership and order for every item in [cats].
+  Future<void> persistLayout(List<Category> cats) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final c in cats) {
+        for (var i = 0; i < c.items.length; i++) {
+          batch.update(
+              'items', {'category_id': c.id, 'sort_order': i},
+              where: 'id = ?', whereArgs: [c.items[i].id]);
+        }
+      }
+      await batch.commit(noResult: true);
+    });
   }
 
   Future<void> uncheckAll() async {

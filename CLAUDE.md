@@ -18,4 +18,5 @@ Personal shopping checklist: Flutter Android app in `shopping_checklist/`, forke
 - Hierarchy: Store → Category → Item. Item `checked` = got it.
 - Menu: Save list (snapshot), Restore saved list, Reset (removes all items, keeps stores/categories).
 - Import list (menu): paste text; `#####`/`****` lines = stores, others = items (ColorNote `[ ]` boxes OK); merges, skips duplicates, items go in per-store "Items" category. Parser: `lib/import/list_parser.dart`.
-- Roadmap (not built): Maybe/Next-trip marks, checked items sink + one-tap clear, buy-again chips, home-screen widget, sharing with husband.
+- Checked items sink to the bottom of their category (list is always [unchecked..., checked...]; see Category.insertIndexFor/clampIndexFor). Items move between categories via category long-press → Move items… (multi-select) or the Category dropdown in the item edit sheet.
+- Roadmap (not built): Maybe/Next-trip marks, buy-again chips, home-screen widget, sharing with husband.

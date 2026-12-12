@@ -25,9 +25,17 @@ class AppState extends ChangeNotifier {
 
   // ── Items ─────────────────────────────────────────────────────────
 
+  /// Checked items sink to the bottom of their category; unchecking returns
+  /// an item to the end of the unchecked group.
   Future<void> toggleChecked(Item item) async {
     item.checked = !item.checked;
+    final cat = _categoryOf(item);
+    if (cat != null) {
+      cat.items.remove(item);
+      cat.items.insert(cat.insertIndexFor(item.checked), item);
+    }
     await _db.updateItem(item);
+    if (cat != null) await _renumberItems(cat);
     notifyListeners();
   }
 
@@ -39,21 +47,23 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> addItem(Category cat, String name, int quantity) async {
-    final item = Item(
-      id: 0,
-      categoryId: cat.id,
-      name: name,
-      quantity: quantity,
-      sortOrder: cat.items.length,
-    );
-    final id = await _db.insertItem(item);
-    cat.items.add(Item(
-      id: id,
-      categoryId: cat.id,
-      name: name,
-      quantity: quantity,
-      sortOrder: item.sortOrder,
-    ));
+    // New items go at the end of the unchecked group, above checked ones.
+    final index = cat.uncheckedCount;
+    final id = await _db.insertItem(Item(
+        id: 0,
+        categoryId: cat.id,
+        name: name,
+        quantity: quantity,
+        sortOrder: index));
+    cat.items.insert(
+        index,
+        Item(
+            id: id,
+            categoryId: cat.id,
+            name: name,
+            quantity: quantity,
+            sortOrder: index));
+    await _renumberItems(cat);
     notifyListeners();
   }
 
@@ -80,7 +90,8 @@ class AppState extends ChangeNotifier {
     final cat = _categoryOf(item);
     if (cat == null) return; // category was deleted meanwhile
     await _db.insertItem(item, keepId: true);
-    final index = item.sortOrder.clamp(0, cat.items.length);
+    final index = cat.clampIndexFor(
+        item.checked, item.sortOrder.clamp(0, cat.items.length));
     cat.items.insert(index, item);
     await _renumberItems(cat);
     notifyListeners();
@@ -89,8 +100,30 @@ class AppState extends ChangeNotifier {
   // Index parameters follow onReorderItem semantics (newIndex pre-adjusted).
   Future<void> reorderItems(Category cat, int oldIndex, int newIndex) async {
     final item = cat.items.removeAt(oldIndex);
-    cat.items.insert(newIndex, item);
+    // Stay inside the item's own section (unchecked vs checked).
+    cat.items.insert(cat.clampIndexFor(item.checked, newIndex), item);
     await _renumberItems(cat);
+    notifyListeners();
+  }
+
+  /// Moves [items] into [target] (any category, normally the same store).
+  /// Each lands at the end of its section (checked stay below unchecked).
+  Future<void> moveItems(List<Item> items, Category target) async {
+    final touched = <Category>{target};
+    for (final item in items) {
+      final from = _categoryOf(item);
+      if (from == null || identical(from, target)) continue;
+      from.items.remove(item);
+      touched.add(from);
+      item.categoryId = target.id;
+      target.items.insert(target.insertIndexFor(item.checked), item);
+    }
+    for (final c in touched) {
+      for (var i = 0; i < c.items.length; i++) {
+        c.items[i].sortOrder = i;
+      }
+    }
+    await _db.persistLayout(touched.toList());
     notifyListeners();
   }
 
@@ -144,12 +177,14 @@ class AppState extends ChangeNotifier {
 
   // ── Categories ────────────────────────────────────────────────────
 
-  Future<void> addCategory(Store store, String name, String emoji) async {
+  Future<Category> addCategory(Store store, String name, String emoji) async {
     final order = store.categories.length;
     final id = await _db.insertCategory(store.id, name, emoji, order);
-    store.categories.add(Category(
-        id: id, storeId: store.id, name: name, emoji: emoji, sortOrder: order));
+    final cat = Category(
+        id: id, storeId: store.id, name: name, emoji: emoji, sortOrder: order);
+    store.categories.add(cat);
     notifyListeners();
+    return cat;
   }
 
   Future<void> editCategory(Category cat, String name, String emoji) async {
